@@ -17,6 +17,8 @@
 package com.alipay.common.tracer.core.appender.self;
 
 import java.text.SimpleDateFormat;
+import java.util.Locale;
+import java.util.TimeZone;
 
 /***
  * @author yangguanchao
@@ -24,8 +26,12 @@ import java.text.SimpleDateFormat;
  */
 public class Timestamp {
 
+    // SimpleDateFormat is mutable. Keep only JDK objects on long-lived caller threads.
+    private static final ThreadLocal<SimpleDateFormat> FORMATTER     = new ThreadLocal<>();
+    private static final ThreadLocal<Locale>           FORMAT_LOCALE = new ThreadLocal<>();
+
     public static String currentTime() {
-        return getSimpleDateFormat().format(System.currentTimeMillis());
+        return format(System.currentTimeMillis());
     }
 
     public static String format(long time) {
@@ -33,6 +39,19 @@ public class Timestamp {
     }
 
     private static SimpleDateFormat getSimpleDateFormat() {
-        return new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS");
+        Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+        SimpleDateFormat formatter = FORMATTER.get();
+        if (formatter == null || !locale.equals(FORMAT_LOCALE.get())) {
+            formatter = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", locale);
+            FORMATTER.set(formatter);
+            FORMAT_LOCALE.set(locale);
+        } else {
+            // A newly constructed formatter would pick up changes to the JVM default time zone.
+            TimeZone zone = TimeZone.getDefault();
+            if (!zone.equals(formatter.getTimeZone())) {
+                formatter.setTimeZone(zone);
+            }
+        }
+        return formatter;
     }
 }
