@@ -29,6 +29,7 @@ public class Timestamp {
     // SimpleDateFormat is mutable. Keep only JDK objects on long-lived caller threads.
     private static final ThreadLocal<SimpleDateFormat> FORMATTER     = new ThreadLocal<>();
     private static final ThreadLocal<Locale>           FORMAT_LOCALE = new ThreadLocal<>();
+    private static final ThreadLocal<TimeZone>         DEFAULT_ZONE  = new ThreadLocal<>();
 
     public static String currentTime() {
         return format(System.currentTimeMillis());
@@ -40,17 +41,16 @@ public class Timestamp {
 
     private static SimpleDateFormat getSimpleDateFormat() {
         Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+        TimeZone zone = TimeZone.getDefault();
         SimpleDateFormat formatter = FORMATTER.get();
-        if (formatter == null || !locale.equals(FORMAT_LOCALE.get())) {
+        // The locale's Unicode "tz" extension can override the JVM default zone.
+        // Compare the defaults used at construction and let the JDK resolve the effective zone.
+        if (formatter == null || !locale.equals(FORMAT_LOCALE.get())
+            || !zone.equals(DEFAULT_ZONE.get())) {
             formatter = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", locale);
             FORMATTER.set(formatter);
             FORMAT_LOCALE.set(locale);
-        } else {
-            // A newly constructed formatter would pick up changes to the JVM default time zone.
-            TimeZone zone = TimeZone.getDefault();
-            if (!zone.equals(formatter.getTimeZone())) {
-                formatter.setTimeZone(zone);
-            }
+            DEFAULT_ZONE.set(zone);
         }
         return formatter;
     }

@@ -67,6 +67,25 @@ public class TimestampTest {
     }
 
     @Test
+    public void respectsLocaleTimeZoneWhenReusingFormatter() {
+        TimeZone previousZone = TimeZone.getDefault();
+        Locale previousLocale = Locale.getDefault(Locale.Category.FORMAT);
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("en-US-u-tz-usnyc"));
+            long time = 1709251200007L;
+            for (String zone : new String[] { "Asia/Shanghai", "UTC" }) {
+                TimeZone.setDefault(TimeZone.getTimeZone(zone));
+                String expected = new SimpleDateFormat(PATTERN).format(time);
+                assertEquals("First call in " + zone, expected, Timestamp.format(time));
+                assertEquals("Cached call in " + zone, expected, Timestamp.format(time));
+            }
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, previousLocale);
+            TimeZone.setDefault(previousZone);
+        }
+    }
+
+    @Test
     public void isolatesConcurrentFormatting() throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(4);
         CountDownLatch start = new CountDownLatch(1);
