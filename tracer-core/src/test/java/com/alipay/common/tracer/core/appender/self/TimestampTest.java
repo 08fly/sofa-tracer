@@ -18,10 +18,12 @@ package com.alipay.common.tracer.core.appender.self;
 
 import org.junit.Test;
 
+import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.SimpleTimeZone;
 import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -30,6 +32,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 
 /**
  * Checks timestamp compatibility across calls and logging threads.
@@ -83,6 +87,55 @@ public class TimestampTest {
             Locale.setDefault(Locale.Category.FORMAT, previousLocale);
             TimeZone.setDefault(previousZone);
         }
+    }
+
+    @Test
+    public void reusesOnlyFormattersWithTheExpectedZone() throws Exception {
+        TimeZone previousZone = TimeZone.getDefault();
+        Locale previousLocale = Locale.getDefault(Locale.Category.FORMAT);
+        ThreadLocal<?> cache = formatterCache();
+        try {
+            Locale.setDefault(Locale.Category.FORMAT, Locale.US);
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            Timestamp.format(0);
+            SimpleDateFormat cached = (SimpleDateFormat) cache.get();
+            assertEquals("1970-01-01 00:00:00.001", Timestamp.format(1));
+            assertSame(cached, cache.get());
+
+            // Simulate a JVM zone change during Calendar construction, followed by a reset.
+            cached.setTimeZone(TimeZone.getTimeZone("GMT+08:00"));
+            assertEquals("1970-01-01 00:00:00.002", Timestamp.format(2));
+        } finally {
+            cache.remove();
+            TimeZone.setDefault(previousZone);
+            Locale.setDefault(Locale.Category.FORMAT, previousLocale);
+        }
+    }
+
+    @Test
+    public void doesNotCacheApplicationDefinedTimeZones() throws Exception {
+        TimeZone previousZone = TimeZone.getDefault();
+        Locale previousLocale = Locale.getDefault(Locale.Category.FORMAT);
+        ThreadLocal<?> cache = formatterCache();
+        try {
+            cache.remove();
+            Locale.setDefault(Locale.Category.FORMAT, Locale.US);
+            TimeZone.setDefault(new SimpleTimeZone(3600000, "Custom") {
+                private static final long serialVersionUID = 1L;
+            });
+            assertEquals("1970-01-01 01:00:00.000", Timestamp.format(0));
+            assertNull(cache.get());
+        } finally {
+            cache.remove();
+            TimeZone.setDefault(previousZone);
+            Locale.setDefault(Locale.Category.FORMAT, previousLocale);
+        }
+    }
+
+    private static ThreadLocal<?> formatterCache() throws ReflectiveOperationException {
+        Field field = Timestamp.class.getDeclaredField("FORMATTER");
+        field.setAccessible(true);
+        return (ThreadLocal<?>) field.get(null);
     }
 
     @Test

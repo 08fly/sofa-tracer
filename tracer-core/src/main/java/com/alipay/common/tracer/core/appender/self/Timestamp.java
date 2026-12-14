@@ -26,10 +26,9 @@ import java.util.TimeZone;
  */
 public class Timestamp {
 
-    // SimpleDateFormat is mutable. Keep only JDK objects on long-lived caller threads.
+    // Each thread owns its mutable SimpleDateFormat.
     private static final ThreadLocal<SimpleDateFormat> FORMATTER     = new ThreadLocal<>();
     private static final ThreadLocal<Locale>           FORMAT_LOCALE = new ThreadLocal<>();
-    private static final ThreadLocal<TimeZone>         DEFAULT_ZONE  = new ThreadLocal<>();
 
     public static String currentTime() {
         return format(System.currentTimeMillis());
@@ -41,16 +40,21 @@ public class Timestamp {
 
     private static SimpleDateFormat getSimpleDateFormat() {
         Locale locale = Locale.getDefault(Locale.Category.FORMAT);
-        TimeZone zone = TimeZone.getDefault();
         SimpleDateFormat formatter = FORMATTER.get();
-        // The locale's Unicode "tz" extension can override the JVM default zone.
-        // Compare the defaults used at construction and let the JDK resolve the effective zone.
-        if (formatter == null || !locale.equals(FORMAT_LOCALE.get())
-            || !zone.equals(DEFAULT_ZONE.get())) {
-            formatter = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", locale);
+        // Calendar reads the default zone independently. Compare its actual zone on reuse.
+        if (formatter != null && locale.equals(FORMAT_LOCALE.get())
+            && formatter.getTimeZone().equals(TimeZone.getDefault())) {
+            return formatter;
+        }
+
+        // Let the JDK honor locale-specific zones, calendars and digits.
+        formatter = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", locale);
+        // Avoid retaining application-defined providers on long-lived pool threads.
+        if (formatter.getTimeZone().getClass().getClassLoader() == null
+            && formatter.getCalendar().getClass().getClassLoader() == null
+            && formatter.getNumberFormat().getClass().getClassLoader() == null) {
             FORMATTER.set(formatter);
             FORMAT_LOCALE.set(locale);
-            DEFAULT_ZONE.set(zone);
         }
         return formatter;
     }
